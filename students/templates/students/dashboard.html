@@ -1,0 +1,119 @@
+{% extends "students/base.html" %}
+
+{% block title %}Личный кабинет{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">{{ student.full_name }}</h1>
+        <div class="text-muted">Группа: {{ student.group }}</div>
+    </div>
+    {% if user.is_staff %}
+        <a class="btn btn-outline-primary" href="{% url 'admin:index' %}">Админ-панель</a>
+    {% endif %}
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="text-muted">Средний балл</div>
+            <div class="display-6 fw-semibold">{% if avg_grade %}{{ avg_grade|floatformat:2 }}{% else %}Нет оценок{% endif %}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="text-muted">Проблемные темы</div>
+            <div class="display-6 fw-semibold">{{ problem_topics_count }}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card">
+            <div class="text-muted">Дисциплины</div>
+            <div class="display-6 fw-semibold">{{ subjects|length }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="section-panel mb-4">
+            <h2 class="h5 mb-3">Последние оценки</h2>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Дисциплина</th>
+                        <th>Тема</th>
+                        <th>Тип работы</th>
+                        <th>Оценка</th>
+                        <th>За что поставлена</th>
+                        <th>Комментарий</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for grade in grades %}
+                        <tr>
+                            <td>{{ grade.date|date:"d.m.Y" }}</td>
+                            <td>{{ grade.subject.name }}</td>
+                            <td>{{ grade.topic.name }}</td>
+                            <td>{{ grade.get_assessment_type_display }}</td>
+                            <td><span class="badge text-bg-{% if grade.value <= 3 %}danger{% else %}success{% endif %}">{{ grade.value }}</span></td>
+                            <td>{{ grade.reason|default:"-" }}</td>
+                            <td>{{ grade.comment|default:"-" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="7" class="text-muted">Оценок пока нет.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <a class="btn btn-outline-primary btn-sm" href="{% url 'grades' %}">Все оценки</a>
+        </div>
+
+        <div class="section-panel">
+            <h2 class="h5 mb-3">Активные рекомендации</h2>
+            {% for recommendation in recommendations %}
+                <div class="recommendation-item">
+                    <div class="d-flex justify-content-between gap-2">
+                        <div>
+                            <div class="fw-semibold">{{ recommendation.topic.subject.name }}: {{ recommendation.topic.name }}</div>
+                            <div class="text-muted">{{ recommendation.text }}</div>
+                        </div>
+                        <span class="badge priority-{{ recommendation.priority }}">{{ recommendation.get_priority_display }}</span>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="text-muted">Активных рекомендаций нет.</div>
+            {% endfor %}
+            <a class="btn btn-outline-primary btn-sm mt-3" href="{% url 'recommendations' %}">Перейти к рекомендациям</a>
+            <a class="btn btn-primary btn-sm mt-3" href="{% url 'assistant' %}">Спросить ИИ-ассистента</a>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="section-panel mb-4">
+            <h2 class="h5 mb-3">Дисциплины</h2>
+            <div class="d-flex flex-wrap gap-2">
+                {% for subject in subjects %}
+                    <span class="badge text-bg-light border">{{ subject.name }}</span>
+                {% empty %}
+                    <span class="text-muted">Нет дисциплин.</span>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="section-panel">
+            <h2 class="h5 mb-3">Уведомления</h2>
+            {% for notification in notifications %}
+                <div class="notification-item {% if not notification.is_read %}unread{% endif %}">
+                    <div>{{ notification.text }}</div>
+                    <div class="text-muted small">{{ notification.created_at|date:"d.m.Y H:i" }}</div>
+                </div>
+            {% empty %}
+                <div class="text-muted">Уведомлений нет.</div>
+            {% endfor %}
+            <a class="btn btn-outline-primary btn-sm mt-3" href="{% url 'notifications' %}">Все уведомления</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

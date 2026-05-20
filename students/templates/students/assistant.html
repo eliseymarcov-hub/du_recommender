@@ -1,0 +1,57 @@
+{% extends "students/base.html" %}
+
+{% block title %}ИИ-ассистент{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">ИИ-ассистент</h1>
+        <div class="text-muted">
+            {% if session.topic %}
+                Текущая тема: {{ session.topic.subject.name }}: {{ session.topic.name }}
+            {% else %}
+                Выберите тему или задайте вопрос по своим рекомендациям.
+            {% endif %}
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="clear_history">
+            <button class="btn btn-outline-danger" type="submit">Очистить историю</button>
+        </form>
+        <a class="btn btn-outline-primary" href="{% url 'recommendations' %}">Рекомендации</a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="section-panel assistant-chat">
+            {% for message in messages_list %}
+                <div class="assistant-message assistant-message-{{ message.role }}">
+                    <div class="small text-muted mb-1">{{ message.get_role_display }} · {{ message.created_at|date:"d.m.Y H:i" }}</div>
+                    <div>{{ message.content|linebreaksbr }}</div>
+                </div>
+            {% empty %}
+                <div class="text-muted">Задайте вопрос, и ассистент объяснит тему с учетом ваших оценок и рекомендаций.</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <form method="post" class="section-panel">
+            {% csrf_token %}
+            {% for field in form %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}
+                        <div class="text-danger small mt-1">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endfor %}
+            <button class="btn btn-primary w-100" type="submit">Отправить</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

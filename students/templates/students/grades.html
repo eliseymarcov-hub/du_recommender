@@ -1,0 +1,90 @@
+{% extends "students/base.html" %}
+
+{% block title %}Оценки{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <h1 class="h3 mb-0">Оценки</h1>
+    {% if user.is_staff and not student %}
+        <a class="btn btn-primary" href="{% url 'teacher_grade_create' %}">Добавить оценку</a>
+    {% endif %}
+</div>
+
+{% if user.is_staff and not student %}
+    <form method="get" class="section-panel mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label" for="student-filter">Студент</label>
+                <select class="form-select" id="student-filter" name="student">
+                    <option value="">Все студенты</option>
+                    {% for item in students %}
+                        <option value="{{ item.id }}" {% if selected_student_id == item.id %}selected{% endif %}>{{ item.full_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label" for="subject-filter">Дисциплина</label>
+                <select class="form-select" id="subject-filter" name="subject">
+                    <option value="">Все дисциплины</option>
+                    {% for item in subjects %}
+                        <option value="{{ item.id }}" {% if selected_subject_id == item.id %}selected{% endif %}>{{ item.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2 d-grid">
+                <button class="btn btn-outline-primary" type="submit">Показать</button>
+            </div>
+        </div>
+    </form>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    {% for stat in subject_stats %}
+        <div class="col-md-4">
+            <div class="stat-card">
+                <div class="fw-semibold">{{ stat.subject__name }}</div>
+                <div class="text-muted">Средний балл: {{ stat.avg|floatformat:2 }} · оценок: {{ stat.total }}</div>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+
+<div class="section-panel">
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Дата</th>
+                {% if user.is_staff and not student %}<th>Студент</th>{% endif %}
+                <th>Дисциплина</th>
+                <th>Тема</th>
+                <th>Тип работы</th>
+                <th>Оценка</th>
+                <th>За что поставлена</th>
+                <th>Комментарий</th>
+                {% if user.is_staff and not student %}<th></th>{% endif %}
+            </tr>
+            </thead>
+            <tbody>
+            {% for grade in grades %}
+                <tr>
+                    <td>{{ grade.date|date:"d.m.Y" }}</td>
+                    {% if user.is_staff and not student %}<td>{{ grade.student.full_name }}</td>{% endif %}
+                    <td>{{ grade.subject.name }}</td>
+                    <td>{{ grade.topic.name }}</td>
+                    <td>{{ grade.get_assessment_type_display }}</td>
+                    <td><span class="badge text-bg-{% if grade.value <= 3 %}danger{% elif grade.value == 4 %}warning{% else %}success{% endif %}">{{ grade.value }}</span></td>
+                    <td>{{ grade.reason|default:"-" }}</td>
+                    <td>{{ grade.comment|default:"-" }}</td>
+                    {% if user.is_staff and not student %}
+                        <td><a class="btn btn-outline-primary btn-sm" href="{% url 'teacher_grade_edit' grade.pk %}">Изменить</a></td>
+                    {% endif %}
+                </tr>
+            {% empty %}
+                <tr><td colspan="{% if user.is_staff and not student %}9{% else %}7{% endif %}" class="text-muted">Оценок пока нет.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

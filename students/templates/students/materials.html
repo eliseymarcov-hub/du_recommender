@@ -1,0 +1,41 @@
+{% extends "students/base.html" %}
+
+{% block title %}Материалы{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <h1 class="h3 mb-0">Учебные материалы</h1>
+    <form method="get" class="d-flex gap-2">
+        <select class="form-select" name="topic">
+            <option value="">Все темы</option>
+            {% for topic in topics %}
+                <option value="{{ topic.id }}" {% if selected_topic_id == topic.id %}selected{% endif %}>
+                    {{ topic.subject.name }}: {{ topic.name }}
+                </option>
+            {% endfor %}
+        </select>
+        <button class="btn btn-primary" type="submit">Показать</button>
+    </form>
+</div>
+
+<div class="row g-3">
+    {% for material in materials %}
+        <div class="col-md-6 col-lg-4">
+            <div class="material-card h-100">
+                <div class="d-flex justify-content-between gap-2 mb-2">
+                    <span class="badge text-bg-light border">{{ material.topic.subject.name }}</span>
+                    <span class="badge text-bg-info">{{ material.get_material_type_display }}</span>
+                </div>
+                <h2 class="h5">{{ material.title }}</h2>
+                <div class="text-muted small mb-2">{{ material.topic.name }}</div>
+                <p>{{ material.description }}</p>
+                <a href="{{ material.link }}" target="_blank" rel="noopener">Открыть материал</a>
+            </div>
+        </div>
+    {% empty %}
+        <div class="col-12">
+            <div class="section-panel text-muted">Материалы не найдены.</div>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

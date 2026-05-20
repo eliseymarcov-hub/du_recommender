@@ -1,0 +1,79 @@
+body {
+    background: #f6f8fb;
+}
+
+.stat-card,
+.section-panel,
+.material-card {
+    background: #ffffff;
+    border: 1px solid #e4e8ef;
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.stat-card {
+    min-height: 112px;
+}
+
+.recommendation-item,
+.notification-item {
+    border-bottom: 1px solid #e8edf3;
+    padding: 0.75rem 0;
+}
+
+.recommendation-item:last-child,
+.notification-item:last-child {
+    border-bottom: 0;
+}
+
+.notification-item.unread {
+    border-left: 4px solid #0d6efd;
+    padding-left: 0.75rem;
+}
+
+.priority-high {
+    background: #dc3545;
+    color: #ffffff;
+}
+
+.priority-medium {
+    background: #ffc107;
+    color: #212529;
+}
+
+input[type="text"],
+input[type="password"] {
+    display: block;
+    width: 100%;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid #ced4da;
+    border-radius: 0.375rem;
+}
+
+.assistant-chat {
+    min-height: 420px;
+}
+
+.assistant-message {
+    border-bottom: 1px solid #e8edf3;
+    padding: 1rem 0;
+}
+
+.assistant-message:first-child {
+    padding-top: 0;
+}
+
+.assistant-message:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.assistant-message-user {
+    border-left: 4px solid #0d6efd;
+    padding-left: 0.75rem;
+}
+
+.assistant-message-assistant {
+    border-left: 4px solid #20c997;
+    padding-left: 0.75rem;
+}
