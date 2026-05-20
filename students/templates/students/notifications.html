@@ -8,7 +8,7 @@
 <div class="section-panel">
     {% for notification in notifications %}
         <div class="notification-item {% if not notification.is_read %}unread{% endif %}">
-            {% if is_teacher_view %}
+            {% if is_teacher_view and notification.student %}
                 <div class="fw-semibold">{{ notification.student.full_name }}</div>
             {% endif %}
             <div>{{ notification.text }}</div>

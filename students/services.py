@@ -1,4 +1,5 @@
 import json
+import re
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -7,6 +8,147 @@ from django.conf import settings
 from django.db.models import Min
 
 from .models import AiChatSession, EducationalMaterial, Grade, Notification, Recommendation, StudentProfile
+
+
+FALLBACK_MATERIALS_BY_SUBJECT = {
+    "Математика": [
+        {
+            "title": "Справочник по математике: теория и примеры",
+            "description": "Русскоязычный справочник с базовой теорией, формулами и примерами решений.",
+            "link": "https://ru.onlinemschool.com/math/",
+            "material_type": EducationalMaterial.ARTICLE,
+        },
+        {
+            "title": "Решу ЕГЭ: математика",
+            "description": "Банк тренировочных заданий по школьной математике с проверкой ответов.",
+            "link": "https://mathb-ege.sdamgia.ru/",
+            "material_type": EducationalMaterial.PRACTICE,
+        },
+        {
+            "title": "Вся элементарная математика",
+            "description": "Разделы по алгебре, функциям и типовым преобразованиям с объяснениями.",
+            "link": "https://www.math10.com/ru/",
+            "material_type": EducationalMaterial.BOOK,
+        },
+    ],
+    "Информатика": [
+        {
+            "title": "SQL Academy: интерактивный тренажер SQL",
+            "description": "Практика SQL-запросов в браузере с заданиями и проверкой.",
+            "link": "https://sql-academy.org/ru/trainer",
+            "material_type": EducationalMaterial.PRACTICE,
+        },
+        {
+            "title": "Учебник SQL на русском",
+            "description": "Последовательное объяснение SELECT, WHERE, JOIN и других конструкций SQL.",
+            "link": "https://sql-tutorial.ru/ru/book/",
+            "material_type": EducationalMaterial.BOOK,
+        },
+        {
+            "title": "Stepik: каталог курсов по программированию",
+            "description": "Русскоязычные курсы по SQL, алгоритмам и основам программирования.",
+            "link": "https://stepik.org/catalog/search?free=true&q=SQL",
+            "material_type": EducationalMaterial.VIDEO,
+        },
+    ],
+    "Физика": [
+        {
+            "title": "Решу ЕГЭ: физика",
+            "description": "Банк задач по физике с тематическими тренировками.",
+            "link": "https://phys-ege.sdamgia.ru/",
+            "material_type": EducationalMaterial.PRACTICE,
+        },
+        {
+            "title": "AFPortal: задачи по кинематике с решениями",
+            "description": "Подборка задач по кинематике с подробными решениями.",
+            "link": "https://www.afportal.ru/physics/task/kinematics",
+            "material_type": EducationalMaterial.TASKS,
+        },
+        {
+            "title": "Физика: задачи и формулы",
+            "description": "Русскоязычный сайт с формулами и задачами по основным разделам физики.",
+            "link": "https://fizikazadachi.ru/",
+            "material_type": EducationalMaterial.ARTICLE,
+        },
+    ],
+}
+
+THEORY_TYPES = {EducationalMaterial.BOOK, EducationalMaterial.ARTICLE}
+
+
+def materials_for_recommendation(recommendation: Recommendation, minimum: int = 3) -> list[dict]:
+    topic = recommendation.topic
+    topic_materials = topic.materials.filter(is_verified=True).order_by("material_type", "title")
+    materials = [_material_to_card(material) for material in topic_materials[:minimum]]
+
+    if not _has_theory_material(materials):
+        theory_material = topic_materials.filter(material_type__in=THEORY_TYPES).first()
+        if theory_material is not None:
+            materials = _prepend_unique(_material_to_card(theory_material), materials, minimum)
+        else:
+            fallback_theory = _first_fallback_theory(topic.subject.name)
+            if fallback_theory is not None:
+                materials = _prepend_unique(_fallback_to_card(fallback_theory), materials, minimum)
+
+    if len(materials) >= minimum:
+        return materials
+
+    seen_links = {material["link"] for material in materials}
+    for fallback in FALLBACK_MATERIALS_BY_SUBJECT.get(topic.subject.name, []):
+        if fallback["link"] in seen_links:
+            continue
+        materials.append(_fallback_to_card(fallback))
+        seen_links.add(fallback["link"])
+        if len(materials) >= minimum:
+            break
+
+    return materials
+
+
+def _material_to_card(material: EducationalMaterial) -> dict:
+    return {
+        "title": material.title,
+        "description": material.description,
+        "link": material.link,
+        "type_display": material.get_material_type_display(),
+        "is_fallback": False,
+        "is_theory": material.material_type in THEORY_TYPES,
+    }
+
+
+def _fallback_to_card(fallback: dict) -> dict:
+    return {
+        "title": fallback["title"],
+        "description": fallback["description"],
+        "link": fallback["link"],
+        "type_display": dict(EducationalMaterial.MATERIAL_TYPES).get(
+            fallback["material_type"],
+            "Материал",
+        ),
+        "is_fallback": True,
+        "is_theory": fallback["material_type"] in THEORY_TYPES,
+    }
+
+
+def _has_theory_material(materials: list[dict]) -> bool:
+    return any(material["is_theory"] for material in materials)
+
+
+def _first_fallback_theory(subject_name: str) -> dict | None:
+    return next(
+        (
+            fallback
+            for fallback in FALLBACK_MATERIALS_BY_SUBJECT.get(subject_name, [])
+            if fallback["material_type"] in THEORY_TYPES
+        ),
+        None,
+    )
+
+
+def _prepend_unique(material: dict, materials: list[dict], limit: int) -> list[dict]:
+    if any(item["link"] == material["link"] for item in materials):
+        return materials
+    return [material, *materials][:limit]
 
 
 def build_recommendations_for_student(student: StudentProfile) -> dict:
@@ -113,6 +255,8 @@ def ask_ai_assistant(session: AiChatSession, question: str) -> tuple[str, str]:
         "Всегда отвечай на русском языке, грамотно и без смешивания языков. "
         "Если студент просит объяснить тему, сразу объясняй ее, не задавай уточняющих вопросов без необходимости. "
         "Структура ответа: 1) короткое определение, 2) простая аналогия, 3) пример с решением, 4) типичная ошибка, 5) мини-задание для проверки. "
+        "Не используй Markdown-разметку: не пиши ###, **, __, `, списки с # и другие служебные символы форматирования. "
+        "Оформляй ответ обычным текстом с нумерованными пунктами и переносами строк. "
         "Объясняй пошагово, простыми словами, но математически корректно. "
         "Не решай контрольные работы полностью вместо студента: для задач показывай ход мысли и предлагай следующий шаг. "
         "Опирайся на переданный учебный контекст и проверенные материалы, но не пересказывай служебные данные студенту. "
@@ -265,7 +409,20 @@ def _ask_single_chat_completion_model(
     if not choices:
         return f"{provider_name} вернул пустой ответ.", data.get("id", "")
     message = choices[0].get("message", {})
-    return message.get("content") or f"{provider_name} вернул пустой ответ.", data.get("id", "")
+    content = message.get("content")
+    if not content:
+        return f"{provider_name} вернул пустой ответ.", data.get("id", "")
+    return clean_assistant_text(content), data.get("id", "")
+
+
+def clean_assistant_text(text: str) -> str:
+    text = text.replace("**", "")
+    text = text.replace("__", "")
+    text = text.replace("`", "")
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
+    text = re.sub(r"(?m)^\s{0,3}[-*]\s+", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 
 def _chat_completion_payload(model: str, instructions: str, prompt: str) -> dict:
@@ -311,7 +468,7 @@ def _ask_openai_responses_api(instructions: str, prompt: str, previous_response_
     with urlopen(request, timeout=60) as response:
         data = json.loads(response.read().decode("utf-8"))
 
-    return _extract_response_text(data), data.get("id", "")
+    return clean_assistant_text(_extract_response_text(data)), data.get("id", "")
 
 
 def _extract_response_text(data: dict) -> str:

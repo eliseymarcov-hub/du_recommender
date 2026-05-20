@@ -1,0 +1,54 @@
+{% extends "students/base.html" %}
+
+{% block title %}Чат{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Чат</h1>
+
+<div class="section-panel">
+    {% if student %}
+        <h2 class="h5 mb-3">Преподаватели</h2>
+        <div class="row g-3">
+            {% for teacher in teachers %}
+                <div class="col-md-6">
+                    <div class="material-card h-100">
+                        <div class="fw-semibold">{{ teacher.full_name }}</div>
+                        <div class="text-muted small mb-3">
+                            {% for subject in teacher.subjects.all %}
+                                {{ subject.name }}{% if not forloop.last %}, {% endif %}
+                            {% endfor %}
+                        </div>
+                        <a class="btn btn-outline-primary btn-sm" href="{% url 'chat_with_teacher' teacher.id %}">Написать</a>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="text-muted">Преподаватели пока не добавлены.</div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <h2 class="h5 mb-3">Студенты</h2>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                <tr>
+                    <th>ФИО</th>
+                    <th>Группа</th>
+                    <th></th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for item in students %}
+                    <tr>
+                        <td>{{ item.full_name }}</td>
+                        <td>{{ item.group }}</td>
+                        <td><a class="btn btn-outline-primary btn-sm" href="{% url 'chat_with_student' item.id %}">Открыть чат</a></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="3" class="text-muted">Студенты пока не добавлены.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "students/base.html" %}
+
+{% block title %}Чат{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Чат</h1>
+        <div class="text-muted">{{ student.full_name }} · {{ teacher.full_name }}</div>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'chat_contacts' %}">К контактам</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="section-panel assistant-chat">
+            {% for message in chat_messages %}
+                <div class="assistant-message {% if message.sender == user %}assistant-message-user{% else %}assistant-message-assistant{% endif %}">
+                    <div class="small text-muted mb-1">
+                        {{ message.sender.get_full_name|default:message.sender.username }} · {{ message.created_at|date:"d.m.Y H:i" }}
+                    </div>
+                    <div>{{ message.text|linebreaksbr }}</div>
+                    {% if message.attachment %}
+                        <a href="{{ message.attachment.url }}" target="_blank" rel="noopener">Открыть файл</a>
+                    {% endif %}
+                </div>
+            {% empty %}
+                <div class="text-muted">Сообщений пока нет.</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <form method="post" enctype="multipart/form-data" class="section-panel">
+            {% csrf_token %}
+            {% for field in form %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}
+                        <div class="text-danger small mt-1">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endfor %}
+            <button class="btn btn-primary w-100" type="submit">Отправить</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

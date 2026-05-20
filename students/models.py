@@ -44,6 +44,20 @@ class Topic(models.Model):
         return f"{self.subject}: {self.name}"
 
 
+class TeacherProfile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="teacher_profile")
+    full_name = models.CharField("ФИО", max_length=150)
+    subjects = models.ManyToManyField(Subject, related_name="teachers", verbose_name="Дисциплины")
+
+    class Meta:
+        verbose_name = "Профиль преподавателя"
+        verbose_name_plural = "Профили преподавателей"
+        ordering = ["full_name"]
+
+    def __str__(self):
+        return self.full_name
+
+
 class Grade(models.Model):
     TEST = "test"
     CONTROL = "control"
@@ -92,6 +106,87 @@ class Grade(models.Model):
 
     def __str__(self):
         return f"{self.student.full_name}: {self.subject} / {self.topic.name} - {self.value}"
+
+
+class DirectMessage(models.Model):
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="direct_messages",
+        verbose_name="Студент",
+    )
+    teacher = models.ForeignKey(
+        TeacherProfile,
+        on_delete=models.CASCADE,
+        related_name="direct_messages",
+        verbose_name="Преподаватель",
+    )
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sent_direct_messages", verbose_name="Отправитель")
+    text = models.TextField("Сообщение")
+    attachment = models.FileField("Файл", upload_to="chat/", blank=True)
+    created_at = models.DateTimeField("Дата отправки", auto_now_add=True)
+    is_read = models.BooleanField("Прочитано", default=False)
+
+    class Meta:
+        verbose_name = "Сообщение"
+        verbose_name_plural = "Сообщения"
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.student.full_name} - {self.teacher.full_name}: {self.text[:40]}"
+
+
+class Assignment(models.Model):
+    ASSIGNED = "assigned"
+    SUBMITTED = "submitted"
+    GRADED = "graded"
+
+    STATUSES = [
+        (ASSIGNED, "Назначено"),
+        (SUBMITTED, "Сдано"),
+        (GRADED, "Оценено"),
+    ]
+
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="assignments",
+        verbose_name="Студент",
+    )
+    teacher = models.ForeignKey(
+        TeacherProfile,
+        on_delete=models.CASCADE,
+        related_name="assignments",
+        verbose_name="Преподаватель",
+    )
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name="assignments", verbose_name="Дисциплина")
+    topic = models.ForeignKey(Topic, on_delete=models.CASCADE, related_name="assignments", verbose_name="Тема")
+    title = models.CharField("Название задания", max_length=180)
+    description = models.TextField("Требования и объяснение")
+    due_date = models.DateField("Срок сдачи", null=True, blank=True)
+    teacher_file = models.FileField("Файл задания", upload_to="assignments/tasks/", blank=True)
+    student_file = models.FileField("Файл выполненного задания", upload_to="assignments/submissions/", blank=True)
+    student_comment = models.TextField("Комментарий студента", blank=True)
+    submitted_at = models.DateTimeField("Дата сдачи", null=True, blank=True)
+    status = models.CharField("Статус", max_length=20, choices=STATUSES, default=ASSIGNED)
+    grade = models.OneToOneField(
+        Grade,
+        on_delete=models.SET_NULL,
+        related_name="assignment",
+        verbose_name="Оценка",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField("Дата создания", auto_now_add=True)
+    updated_at = models.DateTimeField("Дата обновления", auto_now=True)
+
+    class Meta:
+        verbose_name = "Домашнее задание"
+        verbose_name_plural = "Домашние задания"
+        ordering = ["status", "-created_at"]
+
+    def __str__(self):
+        return f"{self.title}: {self.student.full_name}"
 
 
 class EducationalMaterial(models.Model):
@@ -163,6 +258,16 @@ class Notification(models.Model):
         on_delete=models.CASCADE,
         related_name="notifications",
         verbose_name="Студент",
+        null=True,
+        blank=True,
+    )
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+        verbose_name="Получатель",
+        null=True,
+        blank=True,
     )
     text = models.CharField("Текст", max_length=255)
     created_at = models.DateTimeField("Дата создания", auto_now_add=True)

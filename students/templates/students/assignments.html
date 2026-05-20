@@ -1,0 +1,63 @@
+{% extends "students/base.html" %}
+
+{% block title %}Задания{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <h1 class="h3 mb-0">Задания</h1>
+    {% if teacher %}
+        <a class="btn btn-primary" href="{% url 'assignment_create' %}">Назначить задание</a>
+    {% endif %}
+</div>
+
+<div class="section-panel">
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>Статус</th>
+                {% if teacher %}<th>Студент</th>{% else %}<th>Преподаватель</th>{% endif %}
+                <th>Дисциплина</th>
+                <th>Тема</th>
+                <th>Задание</th>
+                <th>Срок</th>
+                <th>Файлы</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for assignment in assignments %}
+                <tr>
+                    <td><span class="badge text-bg-{% if assignment.status == 'graded' %}success{% elif assignment.status == 'submitted' %}warning{% else %}secondary{% endif %}">{{ assignment.get_status_display }}</span></td>
+                    {% if teacher %}<td>{{ assignment.student.full_name }}</td>{% else %}<td>{{ assignment.teacher.full_name }}</td>{% endif %}
+                    <td>{{ assignment.subject.name }}</td>
+                    <td>{{ assignment.topic.name }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ assignment.title }}</div>
+                        <div class="text-muted small">{{ assignment.description|truncatechars:120 }}</div>
+                        {% if assignment.grade %}
+                            <div class="mt-1">Оценка: <span class="badge text-bg-success">{{ assignment.grade.value }}</span></div>
+                        {% endif %}
+                    </td>
+                    <td>{{ assignment.due_date|date:"d.m.Y"|default:"-" }}</td>
+                    <td>
+                        {% if assignment.teacher_file %}<div><a href="{{ assignment.teacher_file.url }}" target="_blank" rel="noopener">Задание</a></div>{% endif %}
+                        {% if assignment.student_file %}<div><a href="{{ assignment.student_file.url }}" target="_blank" rel="noopener">Ответ студента</a></div>{% endif %}
+                    </td>
+                    <td>
+                        {% if student and assignment.status != 'graded' %}
+                            <a class="btn btn-outline-primary btn-sm" href="{% url 'assignment_submit' assignment.pk %}">Сдать</a>
+                        {% endif %}
+                        {% if teacher and assignment.status == 'submitted' %}
+                            <a class="btn btn-primary btn-sm" href="{% url 'assignment_grade' assignment.pk %}">Оценить</a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8" class="text-muted">Заданий пока нет.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

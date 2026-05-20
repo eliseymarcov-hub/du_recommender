@@ -1,14 +1,34 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import AssistantQuestionForm, GradeForm
-from .models import AiChatMessage, AiChatSession, EducationalMaterial, Grade, Notification, Recommendation, StudentProfile, Subject, Topic
-from .services import ask_ai_assistant, build_recommendations_for_student
+from .forms import (
+    AssistantQuestionForm,
+    AssignmentForm,
+    AssignmentGradeForm,
+    AssignmentSubmissionForm,
+    DirectMessageForm,
+    GradeForm,
+)
+from .models import (
+    AiChatMessage,
+    AiChatSession,
+    Assignment,
+    DirectMessage,
+    EducationalMaterial,
+    Grade,
+    Notification,
+    Recommendation,
+    StudentProfile,
+    Subject,
+    TeacherProfile,
+    Topic,
+)
+from .services import ask_ai_assistant, build_recommendations_for_student, materials_for_recommendation
 
 
 def _get_student_profile(user):
@@ -20,7 +40,11 @@ def _get_student_profile_or_none(user):
 
 
 def _is_teacher(user):
-    return user.is_staff or user.groups.filter(name="Преподаватель").exists()
+    return (
+        user.is_staff
+        or user.groups.filter(name="Преподаватель").exists()
+        or hasattr(user, "teacher_profile")
+    )
 
 
 def _require_teacher(request):
@@ -34,6 +58,10 @@ def _require_teacher(request):
 def dashboard(request):
     student = _get_student_profile_or_none(request.user)
     if student is None and _is_teacher(request.user):
+        teacher_subjects = _teacher_subjects(request.user)
+        latest_grades = Grade.objects.select_related("student", "subject", "topic").order_by("-date")
+        if teacher_subjects is not None:
+            latest_grades = latest_grades.filter(subject__in=teacher_subjects)
         students = StudentProfile.objects.select_related("user").order_by("full_name")
         return render(
             request,
@@ -42,11 +70,8 @@ def dashboard(request):
                 "students": students,
                 "subjects_count": Subject.objects.count(),
                 "grades_count": Grade.objects.count(),
-                "active_recommendations_count": Recommendation.objects.filter(is_completed=False).count(),
-                "latest_grades": Grade.objects.select_related("student", "subject", "topic").order_by("-date")[:10],
-                "latest_recommendations": Recommendation.objects.select_related(
-                    "student", "topic", "topic__subject"
-                ).order_by("-created_at")[:10],
+                "teacher_subjects": teacher_subjects,
+                "latest_grades": latest_grades[:10],
             },
         )
 
@@ -97,7 +122,10 @@ def grades(request):
     student_id = request.GET.get("student")
     subject_id = request.GET.get("subject")
     if student is None and _is_teacher(request.user):
+        teacher_subjects = _teacher_subjects(request.user)
         grades_qs = Grade.objects.select_related("student", "subject", "topic")
+        if teacher_subjects is not None:
+            grades_qs = grades_qs.filter(subject__in=teacher_subjects)
         if student_id:
             grades_qs = grades_qs.filter(student_id=student_id)
         if subject_id:
@@ -105,6 +133,7 @@ def grades(request):
     else:
         student = _get_student_profile(request.user)
         grades_qs = Grade.objects.filter(student=student).select_related("subject", "topic")
+        Notification.objects.filter(student=student, is_read=False, text__icontains="оцен").update(is_read=True)
 
     subject_stats = (
         grades_qs.values("subject__name")
@@ -119,7 +148,7 @@ def grades(request):
             "grades": grades_qs,
             "subject_stats": subject_stats,
             "students": StudentProfile.objects.order_by("full_name") if student is None else None,
-            "subjects": Subject.objects.order_by("name") if student is None else None,
+            "subjects": _teacher_subjects(request.user) if student is None else None,
             "selected_student_id": int(student_id) if student is None and student_id and student_id.isdigit() else None,
             "selected_subject_id": int(subject_id) if student is None and subject_id and subject_id.isdigit() else None,
         },
@@ -130,20 +159,8 @@ def grades(request):
 def recommendations(request):
     student = _get_student_profile_or_none(request.user)
     if student is None and _is_teacher(request.user):
-        recommendations_qs = (
-            Recommendation.objects.select_related("student", "topic", "topic__subject")
-            .prefetch_related("topic__materials")
-            .order_by("is_completed", "-created_at")
-        )
-        return render(
-            request,
-            "students/recommendations.html",
-            {
-                "student": None,
-                "recommendations": recommendations_qs,
-                "is_teacher_view": True,
-            },
-        )
+        messages.error(request, "Рекомендации доступны только студентам.")
+        return redirect("dashboard")
 
     student = _get_student_profile(request.user)
     build_recommendations_for_student(student)
@@ -157,7 +174,7 @@ def recommendations(request):
         "students/recommendations.html",
         {
             "student": student,
-            "recommendations": recommendations_qs,
+            "recommendations": _recommendations_with_materials(recommendations_qs),
         },
     )
 
@@ -192,10 +209,206 @@ def materials(request):
 
 
 @login_required
+def chat_contacts(request):
+    student = _get_student_profile_or_none(request.user)
+    if student is not None:
+        teachers = TeacherProfile.objects.prefetch_related("subjects").order_by("full_name")
+        return render(request, "students/chat_contacts.html", {"student": student, "teachers": teachers})
+
+    teacher_redirect = _require_teacher(request)
+    if teacher_redirect:
+        return teacher_redirect
+
+    students = StudentProfile.objects.select_related("user").order_by("full_name")
+    return render(request, "students/chat_contacts.html", {"students": students, "teacher": request.user.teacher_profile})
+
+
+@login_required
+def chat_with_teacher(request, teacher_id):
+    student = _get_student_profile(request.user)
+    teacher = get_object_or_404(TeacherProfile.objects.prefetch_related("subjects"), pk=teacher_id)
+    return _chat_room(request, student=student, teacher=teacher)
+
+
+@login_required
+def chat_with_student(request, student_id):
+    teacher_redirect = _require_teacher(request)
+    if teacher_redirect:
+        return teacher_redirect
+
+    teacher = get_object_or_404(TeacherProfile, user=request.user)
+    student = get_object_or_404(StudentProfile, pk=student_id)
+    return _chat_room(request, student=student, teacher=teacher)
+
+
+def _chat_room(request, student, teacher):
+    if request.method == "POST":
+        form = DirectMessageForm(request.POST, request.FILES)
+        if form.is_valid():
+            message = form.save(commit=False)
+            message.student = student
+            message.teacher = teacher
+            message.sender = request.user
+            message.save()
+            if request.user == teacher.user:
+                Notification.objects.create(
+                    student=student,
+                    text=f"Новое сообщение от преподавателя {teacher.full_name}.",
+                )
+            else:
+                Notification.objects.create(
+                    recipient=teacher.user,
+                    text=f"Новое сообщение от студента {student.full_name}.",
+                )
+            return redirect(_chat_redirect_name(request.user, student, teacher))
+    else:
+        form = DirectMessageForm()
+
+    messages_qs = DirectMessage.objects.filter(student=student, teacher=teacher).select_related("sender")
+    messages_qs.exclude(sender=request.user).update(is_read=True)
+    return render(
+        request,
+        "students/chat_room.html",
+        {
+            "student": student,
+            "teacher": teacher,
+            "chat_messages": messages_qs,
+            "form": form,
+        },
+    )
+
+
+def _chat_redirect_name(user, student, teacher):
+    if user == student.user:
+        return reverse("chat_with_teacher", kwargs={"teacher_id": teacher.id})
+    return reverse("chat_with_student", kwargs={"student_id": student.id})
+
+
+@login_required
+def assignments(request):
+    student = _get_student_profile_or_none(request.user)
+    if student is not None:
+        assignments_qs = (
+            Assignment.objects.filter(student=student)
+            .select_related("teacher", "subject", "topic", "grade")
+            .order_by("status", "-created_at")
+        )
+        return render(request, "students/assignments.html", {"assignments": assignments_qs, "student": student})
+
+    teacher_redirect = _require_teacher(request)
+    if teacher_redirect:
+        return teacher_redirect
+
+    teacher = get_object_or_404(TeacherProfile, user=request.user)
+    assignments_qs = (
+        Assignment.objects.filter(teacher=teacher)
+        .select_related("student", "subject", "topic", "grade")
+        .order_by("status", "-created_at")
+    )
+    return render(request, "students/assignments.html", {"assignments": assignments_qs, "teacher": teacher})
+
+
+@login_required
+def assignment_create(request):
+    teacher_redirect = _require_teacher(request)
+    if teacher_redirect:
+        return teacher_redirect
+
+    teacher = get_object_or_404(TeacherProfile, user=request.user)
+    if request.method == "POST":
+        form = AssignmentForm(request.POST, request.FILES, teacher=request.user)
+        if form.is_valid():
+            assignment = form.save(commit=False)
+            assignment.teacher = teacher
+            assignment.status = Assignment.ASSIGNED
+            assignment.save()
+            Notification.objects.create(
+                student=assignment.student,
+                text=f"Новое домашнее задание по теме «{assignment.topic.name}»: {assignment.title}.",
+            )
+            messages.success(request, "Задание назначено, студент получил уведомление.")
+            return redirect("assignments")
+    else:
+        form = AssignmentForm(teacher=request.user)
+
+    return render(
+        request,
+        "students/assignment_form.html",
+        {"form": form, "title": "Назначить домашнее задание", "submit_label": "Назначить"},
+    )
+
+
+@login_required
+def assignment_submit(request, pk):
+    student = _get_student_profile(request.user)
+    assignment = get_object_or_404(Assignment.objects.select_related("student", "teacher", "subject", "topic"), pk=pk, student=student)
+    if assignment.status == Assignment.GRADED:
+        messages.error(request, "Это задание уже оценено.")
+        return redirect("assignments")
+
+    if request.method == "POST":
+        form = AssignmentSubmissionForm(request.POST, request.FILES, instance=assignment)
+        if form.is_valid():
+            assignment = form.save(commit=False)
+            assignment.status = Assignment.SUBMITTED
+            assignment.submitted_at = timezone.now()
+            assignment.save()
+            messages.success(request, "Задание отправлено преподавателю.")
+            return redirect("assignments")
+    else:
+        form = AssignmentSubmissionForm(instance=assignment)
+
+    return render(request, "students/assignment_submit.html", {"assignment": assignment, "form": form})
+
+
+@login_required
+def assignment_grade(request, pk):
+    teacher_redirect = _require_teacher(request)
+    if teacher_redirect:
+        return teacher_redirect
+
+    teacher = get_object_or_404(TeacherProfile, user=request.user)
+    assignment = get_object_or_404(
+        Assignment.objects.select_related("student", "teacher", "subject", "topic"),
+        pk=pk,
+        teacher=teacher,
+    )
+    if not assignment.student_file:
+        messages.error(request, "Студент еще не прикрепил выполненное задание.")
+        return redirect("assignments")
+
+    if request.method == "POST":
+        form = AssignmentGradeForm(request.POST)
+        if form.is_valid():
+            grade = Grade.objects.create(
+                student=assignment.student,
+                subject=assignment.subject,
+                topic=assignment.topic,
+                value=form.cleaned_data["value"],
+                assessment_type=Grade.HOMEWORK,
+                reason=form.cleaned_data["reason"] or assignment.title,
+                comment=form.cleaned_data["comment"],
+                teacher=request.user,
+                date=timezone.localdate(),
+            )
+            assignment.grade = grade
+            assignment.status = Assignment.GRADED
+            assignment.save(update_fields=["grade", "status", "updated_at"])
+            _after_teacher_grade_save(grade, created=True)
+            messages.success(request, "Работа оценена, оценка добавлена в журнал.")
+            return redirect("assignments")
+    else:
+        form = AssignmentGradeForm(initial={"reason": assignment.title})
+
+    return render(request, "students/assignment_grade.html", {"assignment": assignment, "form": form})
+
+
+@login_required
 def notifications(request):
     student = _get_student_profile_or_none(request.user)
     if student is None and _is_teacher(request.user):
-        notifications_qs = Notification.objects.select_related("student")
+        notifications_qs = Notification.objects.filter(recipient=request.user)
+        notifications_qs.filter(is_read=False).update(is_read=True)
         return render(
             request,
             "students/notifications.html",
@@ -226,7 +439,7 @@ def teacher_grade_create(request):
         return teacher_redirect
 
     if request.method == "POST":
-        form = GradeForm(request.POST)
+        form = GradeForm(request.POST, teacher=request.user)
         if form.is_valid():
             grade = form.save(commit=False)
             grade.teacher = request.user
@@ -235,7 +448,7 @@ def teacher_grade_create(request):
             messages.success(request, "Оценка добавлена, студент получил уведомление.")
             return redirect("grades")
     else:
-        form = GradeForm(initial={"date": timezone.localdate()})
+        form = GradeForm(initial={"date": timezone.localdate()}, teacher=request.user)
 
     return render(
         request,
@@ -255,8 +468,12 @@ def teacher_grade_edit(request, pk):
         return teacher_redirect
 
     grade = get_object_or_404(Grade.objects.select_related("student", "subject", "topic"), pk=pk)
+    teacher_subjects = _teacher_subjects(request.user)
+    if teacher_subjects is not None and not teacher_subjects.filter(id=grade.subject_id).exists():
+        messages.error(request, "Вы не можете редактировать оценку по чужой дисциплине.")
+        return redirect("grades")
     if request.method == "POST":
-        form = GradeForm(request.POST, instance=grade)
+        form = GradeForm(request.POST, instance=grade, teacher=request.user)
         if form.is_valid():
             grade = form.save(commit=False)
             grade.teacher = grade.teacher or request.user
@@ -265,7 +482,7 @@ def teacher_grade_edit(request, pk):
             messages.success(request, "Оценка обновлена.")
             return redirect("grades")
     else:
-        form = GradeForm(instance=grade)
+        form = GradeForm(instance=grade, teacher=request.user)
 
     return render(
         request,
@@ -362,3 +579,20 @@ def _after_teacher_grade_save(grade, created):
 
 def _is_ai_service_error(answer):
     return answer.startswith("ИИ-ассистент пока не настроен") or answer.startswith("Не удалось получить ответ")
+
+
+def _recommendations_with_materials(recommendations_qs):
+    return [
+        {
+            "recommendation": recommendation,
+            "materials": materials_for_recommendation(recommendation),
+        }
+        for recommendation in recommendations_qs
+    ]
+
+
+def _teacher_subjects(user):
+    profile = TeacherProfile.objects.filter(user=user).first()
+    if profile is None:
+        return None
+    return profile.subjects.order_by("name")

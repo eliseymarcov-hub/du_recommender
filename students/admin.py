@@ -5,10 +5,13 @@ from .models import (
     Grade,
     AiChatMessage,
     AiChatSession,
+    Assignment,
+    DirectMessage,
     Notification,
     Recommendation,
     StudentProfile,
     Subject,
+    TeacherProfile,
     Topic,
 )
 
@@ -17,6 +20,17 @@ from .models import (
 class StudentProfileAdmin(admin.ModelAdmin):
     list_display = ("full_name", "group", "user")
     search_fields = ("full_name", "group", "user__username")
+
+
+@admin.register(TeacherProfile)
+class TeacherProfileAdmin(admin.ModelAdmin):
+    list_display = ("full_name", "user", "subjects_list")
+    search_fields = ("full_name", "user__username", "subjects__name")
+    autocomplete_fields = ("user",)
+    filter_horizontal = ("subjects",)
+
+    def subjects_list(self, obj):
+        return ", ".join(obj.subjects.values_list("name", flat=True))
 
 
 @admin.register(Subject)
@@ -38,6 +52,22 @@ class GradeAdmin(admin.ModelAdmin):
     list_filter = ("subject", "topic", "value", "assessment_type", "date")
     search_fields = ("student__full_name", "subject__name", "topic__name", "reason", "comment")
     autocomplete_fields = ("student", "subject", "topic", "teacher")
+
+
+@admin.register(DirectMessage)
+class DirectMessageAdmin(admin.ModelAdmin):
+    list_display = ("student", "teacher", "sender", "created_at", "is_read")
+    list_filter = ("teacher", "created_at", "is_read")
+    search_fields = ("student__full_name", "teacher__full_name", "sender__username", "text")
+    autocomplete_fields = ("student", "teacher", "sender")
+
+
+@admin.register(Assignment)
+class AssignmentAdmin(admin.ModelAdmin):
+    list_display = ("title", "student", "teacher", "subject", "topic", "status", "due_date")
+    list_filter = ("status", "subject", "teacher", "due_date")
+    search_fields = ("title", "description", "student__full_name", "teacher__full_name")
+    autocomplete_fields = ("student", "teacher", "subject", "topic", "grade")
 
 
 @admin.register(EducationalMaterial)

@@ -15,4 +15,11 @@ urlpatterns = [
     path("materials/", views.materials, name="materials"),
     path("notifications/", views.notifications, name="notifications"),
     path("assistant/", views.assistant, name="assistant"),
+    path("chat/", views.chat_contacts, name="chat_contacts"),
+    path("chat/teacher/<int:teacher_id>/", views.chat_with_teacher, name="chat_with_teacher"),
+    path("chat/student/<int:student_id>/", views.chat_with_student, name="chat_with_student"),
+    path("assignments/", views.assignments, name="assignments"),
+    path("assignments/create/", views.assignment_create, name="assignment_create"),
+    path("assignments/<int:pk>/submit/", views.assignment_submit, name="assignment_submit"),
+    path("assignments/<int:pk>/grade/", views.assignment_grade, name="assignment_grade"),
 ]
