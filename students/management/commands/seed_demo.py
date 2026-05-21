@@ -27,23 +27,23 @@ class Command(BaseCommand):
 
         sergey, _ = StudentProfile.objects.update_or_create(
             user=sergey_user,
-            defaults={"full_name": "Сергей Иванов", "group": "ИС-21"},
+            defaults={"full_name": "Сергей Иванов", "group": "ИС-21", "is_approved": True},
         )
         anna, _ = StudentProfile.objects.update_or_create(
             user=anna_user,
-            defaults={"full_name": "Анна Петрова", "group": "ИС-21"},
+            defaults={"full_name": "Анна Петрова", "group": "ИС-21", "is_approved": True},
         )
         dmitry, _ = StudentProfile.objects.update_or_create(
             user=dmitry_user,
-            defaults={"full_name": "Дмитрий Соколов", "group": "ИС-22"},
+            defaults={"full_name": "Дмитрий Соколов", "group": "ИС-22", "is_approved": True},
         )
         maria, _ = StudentProfile.objects.update_or_create(
             user=maria_user,
-            defaults={"full_name": "Мария Кузнецова", "group": "ИС-22"},
+            defaults={"full_name": "Мария Кузнецова", "group": "ИС-22", "is_approved": True},
         )
         alina, _ = StudentProfile.objects.update_or_create(
             user=alina_user,
-            defaults={"full_name": "Алина Морозова", "group": "ПИ-21"},
+            defaults={"full_name": "Алина Морозова", "group": "ПИ-21", "is_approved": True},
         )
 
         subjects = {
@@ -303,7 +303,7 @@ class Command(BaseCommand):
     def _create_teacher_profile(self, user, full_name, subjects):
         profile, _ = TeacherProfile.objects.update_or_create(
             user=user,
-            defaults={"full_name": full_name},
+            defaults={"full_name": full_name, "is_approved": True},
         )
         profile.subjects.set(subjects)
         return profile

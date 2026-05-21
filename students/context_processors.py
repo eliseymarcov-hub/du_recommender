@@ -4,10 +4,12 @@ from .models import Assignment, DirectMessage, Notification, StudentProfile, Tea
 def nav_badges(request):
     user = request.user
     if not user.is_authenticated:
-        return {"nav_badges": {}}
+        return {"nav_badges": {}, "nav_user_role": None}
 
     student = StudentProfile.objects.filter(user=user).first()
     if student is not None:
+        if not student.is_approved:
+            return {"nav_badges": {}, "nav_user_role": "student"}
         unread_notifications = Notification.objects.filter(student=student, is_read=False).count()
         unread_messages = DirectMessage.objects.filter(student=student, is_read=False).exclude(sender=user).count()
         active_assignments = Assignment.objects.filter(student=student, status=Assignment.ASSIGNED).count()
@@ -22,11 +24,14 @@ def nav_badges(request):
                 "grades": grade_notifications,
                 "assignments": active_assignments,
                 "chat": unread_messages,
-            }
+            },
+            "nav_user_role": "student",
         }
 
     teacher = TeacherProfile.objects.filter(user=user).first()
     if teacher is not None:
+        if not teacher.is_approved:
+            return {"nav_badges": {}, "nav_user_role": "teacher"}
         unread_notifications = Notification.objects.filter(recipient=user, is_read=False).count()
         unread_messages = DirectMessage.objects.filter(teacher=teacher, is_read=False).exclude(sender=user).count()
         submitted_assignments = Assignment.objects.filter(teacher=teacher, status=Assignment.SUBMITTED).count()
@@ -36,7 +41,8 @@ def nav_badges(request):
                 "grades": 0,
                 "assignments": submitted_assignments,
                 "chat": unread_messages,
-            }
+            },
+            "nav_user_role": "teacher",
         }
 
-    return {"nav_badges": {}}
+    return {"nav_badges": {}, "nav_user_role": None}

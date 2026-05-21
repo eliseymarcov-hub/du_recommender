@@ -32,12 +32,17 @@ class CabinetFeatureTests(TestCase):
             user=self.student_user,
             full_name="Иван Петров",
             group="ИС-21",
+            is_approved=True,
         )
         self.subject = Subject.objects.create(name="Математика")
         self.topic = Topic.objects.create(subject=self.subject, name="Логарифмы")
         self.physics = Subject.objects.create(name="Физика")
         self.mechanics = Topic.objects.create(subject=self.physics, name="Механика")
-        self.math_teacher_profile = TeacherProfile.objects.create(user=self.teacher, full_name="Учитель математики")
+        self.math_teacher_profile = TeacherProfile.objects.create(
+            user=self.teacher,
+            full_name="Учитель математики",
+            is_approved=True,
+        )
         self.math_teacher_profile.subjects.add(self.subject)
 
     def test_teacher_can_create_grade_and_student_gets_recommendation(self):
@@ -70,6 +75,64 @@ class CabinetFeatureTests(TestCase):
         response = self.client.get(reverse("teacher_grade_create"))
 
         self.assertRedirects(response, reverse("dashboard"))
+
+    def test_student_registration_creates_profile_and_waits_for_approval(self):
+        response = self.client.post(
+            reverse("register_student"),
+            {
+                "username": "new_student",
+                "email": "student@example.com",
+                "full_name": "Новый Студент",
+                "group": "ИС-23",
+                "password1": "StrongPass123!",
+                "password2": "StrongPass123!",
+            },
+        )
+
+        self.assertRedirects(response, reverse("student_pending"))
+        user = User.objects.get(username="new_student")
+        self.assertTrue(StudentProfile.objects.filter(user=user, full_name="Новый Студент", group="ИС-23").exists())
+        self.assertFalse(user.student_profile.is_approved)
+        self.assertTrue(user.groups.filter(name="Студент").exists())
+
+    def test_unapproved_student_cannot_open_grades(self):
+        user = User.objects.create_user("waiting_student", password="student123")
+        StudentProfile.objects.create(user=user, full_name="Ожидающий Студент", group="ИС-23", is_approved=False)
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("grades"))
+
+        self.assertRedirects(response, reverse("student_pending"))
+
+    def test_teacher_registration_waits_for_admin_approval(self):
+        response = self.client.post(
+            reverse("register_teacher"),
+            {
+                "username": "new_teacher",
+                "email": "teacher@example.com",
+                "full_name": "Новый Преподаватель",
+                "subjects": [self.subject.id],
+                "password1": "StrongPass123!",
+                "password2": "StrongPass123!",
+            },
+        )
+
+        self.assertRedirects(response, reverse("teacher_pending"))
+        user = User.objects.get(username="new_teacher")
+        profile = TeacherProfile.objects.get(user=user)
+        self.assertFalse(profile.is_approved)
+        self.assertTrue(user.groups.filter(name="Преподаватель").exists())
+        self.assertTrue(profile.subjects.filter(id=self.subject.id).exists())
+
+    def test_unapproved_teacher_cannot_create_grade(self):
+        teacher = User.objects.create_user("waiting_teacher", password="teacher123")
+        profile = TeacherProfile.objects.create(user=teacher, full_name="Ожидающий преподаватель")
+        profile.subjects.add(self.subject)
+        self.client.force_login(teacher)
+
+        response = self.client.get(reverse("teacher_grade_create"))
+
+        self.assertRedirects(response, reverse("teacher_pending"))
 
     def test_teacher_cannot_grade_another_subject(self):
         physics_teacher = User.objects.create_user("physics_teacher", password="teacher123", is_staff=True)
@@ -110,6 +173,22 @@ class CabinetFeatureTests(TestCase):
         self.assertNotContains(response, "Последние рекомендации")
         self.assertNotContains(response, "Активные рекомендации")
         self.assertNotContains(response, "Повторите тему.")
+        self.assertNotContains(response, 'href="/recommendations/"')
+
+    def test_registered_teacher_nav_does_not_show_student_sections(self):
+        teacher = User.objects.create_user("registered_teacher", password="teacher123")
+        profile = TeacherProfile.objects.create(
+            user=teacher,
+            full_name="Зарегистрированный преподаватель",
+            is_approved=True,
+        )
+        profile.subjects.add(self.subject)
+        self.client.force_login(teacher)
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'href="/assistant/"')
         self.assertNotContains(response, 'href="/recommendations/"')
 
     def test_teacher_cannot_open_recommendations_page(self):

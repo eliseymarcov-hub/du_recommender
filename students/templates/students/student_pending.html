@@ -1,0 +1,24 @@
+{% extends "students/base.html" %}
+
+{% block title %}Ожидание подтверждения{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="section-panel">
+            <h1 class="h3 mb-3">Заявка ожидает подтверждения</h1>
+            <p class="text-muted">
+                Ваш аккаунт студента создан, но доступ к личному кабинету появится после подтверждения администратором.
+            </p>
+            <div class="mb-3">
+                <div class="fw-semibold">{{ profile.full_name }}</div>
+                <div class="text-muted">Группа: {{ profile.group }}</div>
+            </div>
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="btn btn-outline-primary" type="submit">Выйти</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

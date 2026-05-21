@@ -7,6 +7,7 @@ class StudentProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="student_profile")
     full_name = models.CharField("ФИО", max_length=150)
     group = models.CharField("Группа", max_length=50)
+    is_approved = models.BooleanField("Подтвержден администратором", default=False)
 
     class Meta:
         verbose_name = "Профиль студента"
@@ -48,6 +49,7 @@ class TeacherProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="teacher_profile")
     full_name = models.CharField("ФИО", max_length=150)
     subjects = models.ManyToManyField(Subject, related_name="teachers", verbose_name="Дисциплины")
+    is_approved = models.BooleanField("Подтвержден администратором", default=False)
 
     class Meta:
         verbose_name = "Профиль преподавателя"

@@ -18,19 +18,35 @@ from .models import (
 
 @admin.register(StudentProfile)
 class StudentProfileAdmin(admin.ModelAdmin):
-    list_display = ("full_name", "group", "user")
+    list_display = ("full_name", "group", "user", "is_approved")
+    list_filter = ("is_approved", "group")
     search_fields = ("full_name", "group", "user__username")
+    ordering = ("is_approved", "full_name")
+    actions = ("approve_students",)
+
+    @admin.action(description="Подтвердить выбранных студентов")
+    def approve_students(self, request, queryset):
+        updated = queryset.update(is_approved=True)
+        self.message_user(request, f"Подтверждено студентов: {updated}.")
 
 
 @admin.register(TeacherProfile)
 class TeacherProfileAdmin(admin.ModelAdmin):
-    list_display = ("full_name", "user", "subjects_list")
+    list_display = ("full_name", "user", "is_approved", "subjects_list")
+    list_filter = ("is_approved", "subjects")
     search_fields = ("full_name", "user__username", "subjects__name")
     autocomplete_fields = ("user",)
     filter_horizontal = ("subjects",)
+    ordering = ("is_approved", "full_name")
+    actions = ("approve_teachers",)
 
     def subjects_list(self, obj):
         return ", ".join(obj.subjects.values_list("name", flat=True))
+
+    @admin.action(description="Подтвердить выбранных преподавателей")
+    def approve_teachers(self, request, queryset):
+        updated = queryset.update(is_approved=True)
+        self.message_user(request, f"Подтверждено преподавателей: {updated}.")
 
 
 @admin.register(Subject)

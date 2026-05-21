@@ -1,5 +1,7 @@
 from django.contrib import messages
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import Group
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,6 +15,8 @@ from .forms import (
     AssignmentSubmissionForm,
     DirectMessageForm,
     GradeForm,
+    StudentRegistrationForm,
+    TeacherRegistrationForm,
 )
 from .models import (
     AiChatMessage,
@@ -40,23 +44,111 @@ def _get_student_profile_or_none(user):
 
 
 def _is_teacher(user):
-    return (
-        user.is_staff
-        or user.groups.filter(name="Преподаватель").exists()
-        or hasattr(user, "teacher_profile")
-    )
+    if user.is_staff:
+        return True
+    profile = TeacherProfile.objects.filter(user=user).first()
+    return profile is not None and profile.is_approved
 
 
 def _require_teacher(request):
     if not _is_teacher(request.user):
+        if TeacherProfile.objects.filter(user=request.user, is_approved=False).exists():
+            messages.info(request, "Заявка преподавателя ожидает подтверждения администратора.")
+            return redirect("teacher_pending")
         messages.error(request, "Доступ разрешен только преподавателю.")
         return redirect("dashboard")
     return None
 
 
+def _require_approved_student(request):
+    student = _get_student_profile(request.user)
+    if not student.is_approved:
+        messages.info(request, "Заявка студента ожидает подтверждения администратора.")
+        return None, redirect("student_pending")
+    return student, None
+
+
+def register_choice(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    return render(request, "students/register_choice.html")
+
+
+def register_student(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    if request.method == "POST":
+        form = StudentRegistrationForm(request.POST)
+        if form.is_valid():
+            user = form.save(commit=False)
+            user.email = form.cleaned_data["email"]
+            user.first_name = form.cleaned_data["full_name"].split(" ", 1)[0]
+            user.save()
+            group, _ = Group.objects.get_or_create(name="Студент")
+            user.groups.add(group)
+            StudentProfile.objects.create(
+                user=user,
+                full_name=form.cleaned_data["full_name"],
+                group=form.cleaned_data["group"],
+                is_approved=False,
+            )
+            login(request, user)
+            messages.info(request, "Заявка студента отправлена. Дождитесь подтверждения администратора.")
+            return redirect("student_pending")
+    else:
+        form = StudentRegistrationForm()
+    return render(request, "students/register_form.html", {"form": form, "title": "Регистрация студента"})
+
+
+def register_teacher(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    if request.method == "POST":
+        form = TeacherRegistrationForm(request.POST)
+        if form.is_valid():
+            user = form.save(commit=False)
+            user.email = form.cleaned_data["email"]
+            user.first_name = form.cleaned_data["full_name"].split(" ", 1)[0]
+            user.save()
+            group, _ = Group.objects.get_or_create(name="Преподаватель")
+            user.groups.add(group)
+            profile = TeacherProfile.objects.create(
+                user=user,
+                full_name=form.cleaned_data["full_name"],
+                is_approved=False,
+            )
+            profile.subjects.set(form.cleaned_data["subjects"])
+            login(request, user)
+            messages.info(request, "Заявка преподавателя отправлена. Дождитесь подтверждения администратора.")
+            return redirect("teacher_pending")
+    else:
+        form = TeacherRegistrationForm()
+    return render(request, "students/register_form.html", {"form": form, "title": "Регистрация преподавателя"})
+
+
+@login_required
+def teacher_pending(request):
+    profile = get_object_or_404(TeacherProfile, user=request.user)
+    if profile.is_approved:
+        return redirect("dashboard")
+    return render(request, "students/teacher_pending.html", {"profile": profile})
+
+
+@login_required
+def student_pending(request):
+    profile = get_object_or_404(StudentProfile, user=request.user)
+    if profile.is_approved:
+        return redirect("dashboard")
+    return render(request, "students/student_pending.html", {"profile": profile})
+
+
 @login_required
 def dashboard(request):
     student = _get_student_profile_or_none(request.user)
+    if student is not None and not student.is_approved:
+        return redirect("student_pending")
+    if student is None and TeacherProfile.objects.filter(user=request.user, is_approved=False).exists():
+        return redirect("teacher_pending")
     if student is None and _is_teacher(request.user):
         teacher_subjects = _teacher_subjects(request.user)
         latest_grades = Grade.objects.select_related("student", "subject", "topic").order_by("-date")
@@ -131,7 +223,9 @@ def grades(request):
         if subject_id:
             grades_qs = grades_qs.filter(subject_id=subject_id)
     else:
-        student = _get_student_profile(request.user)
+        student, student_redirect = _require_approved_student(request)
+        if student_redirect:
+            return student_redirect
         grades_qs = Grade.objects.filter(student=student).select_related("subject", "topic")
         Notification.objects.filter(student=student, is_read=False, text__icontains="оцен").update(is_read=True)
 
@@ -162,7 +256,9 @@ def recommendations(request):
         messages.error(request, "Рекомендации доступны только студентам.")
         return redirect("dashboard")
 
-    student = _get_student_profile(request.user)
+    student, student_redirect = _require_approved_student(request)
+    if student_redirect:
+        return student_redirect
     build_recommendations_for_student(student)
     recommendations_qs = (
         Recommendation.objects.filter(student=student)
@@ -182,7 +278,9 @@ def recommendations(request):
 @login_required
 @require_POST
 def complete_recommendation(request, pk):
-    student = _get_student_profile(request.user)
+    student, student_redirect = _require_approved_student(request)
+    if student_redirect:
+        return student_redirect
     recommendation = get_object_or_404(Recommendation, pk=pk, student=student)
     recommendation.is_completed = True
     recommendation.save(update_fields=["is_completed"])
@@ -212,6 +310,9 @@ def materials(request):
 def chat_contacts(request):
     student = _get_student_profile_or_none(request.user)
     if student is not None:
+        if not student.is_approved:
+            messages.info(request, "Заявка студента ожидает подтверждения администратора.")
+            return redirect("student_pending")
         teachers = TeacherProfile.objects.prefetch_related("subjects").order_by("full_name")
         return render(request, "students/chat_contacts.html", {"student": student, "teachers": teachers})
 
@@ -225,7 +326,9 @@ def chat_contacts(request):
 
 @login_required
 def chat_with_teacher(request, teacher_id):
-    student = _get_student_profile(request.user)
+    student, student_redirect = _require_approved_student(request)
+    if student_redirect:
+        return student_redirect
     teacher = get_object_or_404(TeacherProfile.objects.prefetch_related("subjects"), pk=teacher_id)
     return _chat_room(request, student=student, teacher=teacher)
 
@@ -288,6 +391,9 @@ def _chat_redirect_name(user, student, teacher):
 def assignments(request):
     student = _get_student_profile_or_none(request.user)
     if student is not None:
+        if not student.is_approved:
+            messages.info(request, "Заявка студента ожидает подтверждения администратора.")
+            return redirect("student_pending")
         assignments_qs = (
             Assignment.objects.filter(student=student)
             .select_related("teacher", "subject", "topic", "grade")
@@ -340,7 +446,9 @@ def assignment_create(request):
 
 @login_required
 def assignment_submit(request, pk):
-    student = _get_student_profile(request.user)
+    student, student_redirect = _require_approved_student(request)
+    if student_redirect:
+        return student_redirect
     assignment = get_object_or_404(Assignment.objects.select_related("student", "teacher", "subject", "topic"), pk=pk, student=student)
     if assignment.status == Assignment.GRADED:
         messages.error(request, "Это задание уже оценено.")
@@ -419,7 +527,9 @@ def notifications(request):
             },
         )
 
-    student = _get_student_profile(request.user)
+    student, student_redirect = _require_approved_student(request)
+    if student_redirect:
+        return student_redirect
     notifications_qs = Notification.objects.filter(student=student)
     notifications_qs.filter(is_read=False).update(is_read=True)
     return render(
@@ -501,6 +611,9 @@ def assistant(request):
     if student is None:
         messages.error(request, "ИИ-ассистент доступен только студентам.")
         return redirect("dashboard")
+    if not student.is_approved:
+        messages.info(request, "Заявка студента ожидает подтверждения администратора.")
+        return redirect("student_pending")
 
     build_recommendations_for_student(student)
     session = (

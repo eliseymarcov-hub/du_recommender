@@ -1,0 +1,27 @@
+{% extends "students/base.html" %}
+
+{% block title %}Регистрация{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-7">
+        <h1 class="h3 mb-4">Регистрация</h1>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="section-panel h-100">
+                    <h2 class="h5">Я студент</h2>
+                    <p class="text-muted">Создайте личный кабинет для просмотра оценок, заданий, рекомендаций и общения с преподавателями.</p>
+                    <a class="btn btn-primary" href="{% url 'register_student' %}">Зарегистрироваться</a>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="section-panel h-100">
+                    <h2 class="h5">Я преподаватель</h2>
+                    <p class="text-muted">Подайте заявку преподавателя. Доступ к оценкам и заданиям появится после подтверждения администратором.</p>
+                    <a class="btn btn-outline-primary" href="{% url 'register_teacher' %}">Подать заявку</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

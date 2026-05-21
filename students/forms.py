@@ -1,7 +1,46 @@
 from django import forms
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.models import User
 from django.utils import timezone
 
-from .models import AiChatSession, Assignment, DirectMessage, Grade, Topic
+from .models import AiChatSession, Assignment, DirectMessage, Grade, Subject, Topic
+
+
+class BaseRegistrationForm(UserCreationForm):
+    email = forms.EmailField(label="Email", required=False)
+    full_name = forms.CharField(label="ФИО", max_length=150)
+
+    class Meta:
+        model = User
+        fields = ["username", "email", "full_name", "password1", "password2"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            if isinstance(field.widget, forms.CheckboxSelectMultiple):
+                continue
+            field.widget.attrs["class"] = "form-control"
+
+
+class StudentRegistrationForm(BaseRegistrationForm):
+    group = forms.CharField(label="Группа", max_length=50)
+
+    class Meta(BaseRegistrationForm.Meta):
+        fields = ["username", "email", "full_name", "group", "password1", "password2"]
+
+
+class TeacherRegistrationForm(BaseRegistrationForm):
+    subjects = forms.ModelMultipleChoiceField(
+        label="Дисциплины",
+        queryset=Subject.objects.order_by("name"),
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    class Meta(BaseRegistrationForm.Meta):
+        fields = ["username", "email", "full_name", "subjects", "password1", "password2"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
 
 class GradeForm(forms.ModelForm):
